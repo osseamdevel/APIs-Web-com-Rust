@@ -3,9 +3,9 @@
 Tradução para **português de Angola** do livro *API Development with Rust*, com
 o código de exemplo atualizado para as versões atuais do Rust e das *crates*.
  
-[![Build e publicação](https://github.com/USER/REPO/actions/workflows/deploy.yml/badge.svg)](https://github.com/USER/REPO/actions/workflows/deploy.yml)
+[![Build e publicação](https://github.com/osseamdevel/APIs-Web-com-Rust/actions/workflows/deploy.yml/badge.svg)](https://github.com/USER/REPO/actions/workflows/deploy.yml)
  
-📖 **Lê o livro online:** https://USER.github.io/REPO/
+📖 **Lê o livro online:** https://osseamdevel.github.io/APIs-Web-com-Rust
  
 > O conhecimento tem um preço. Este livro existe para que a língua não seja um
 > deles.
