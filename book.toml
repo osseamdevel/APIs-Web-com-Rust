@@ -9,7 +9,7 @@ src = "src"                                                                   # 
 git-repository-url = "https://github.com/osseamdevel/APIs-Web-com-Rust.git"
 # edit-url-template = "https://github.com/USER/REPO/edit/main/content/{path}"
 # Só necessário se publicares em https://USER.github.io/REPO/ (site de projeto).
-# site-url = "https://osseamdevel.github.io/APIs-Web-com-Rust"
+site-url = "https://osseamdevel.github.io/APIs-Web-com-Rust"
 
 [output.html.playground]
 # Os exemplos de código usam crates externas, por isso não são executáveis
