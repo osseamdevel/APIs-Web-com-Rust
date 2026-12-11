@@ -25,6 +25,9 @@ Esta versão:
 - atualiza e testa o código com as versões atuais (por exemplo, Rust 1.100 com
   edição 2024 e `axum` 0.8);
 - corrige gralhas e imprecisões encontradas no original;
+- completa secções que estavam por escrever no original (no capítulo
+  *Estrutura da aplicação*: «Parâmetros da linha de comandos» e «(Re)carregar a
+  configuração»), com código testado;
 - acrescenta o capítulo **Motivação**, que não existe no original.
  
 ### Estado da tradução
