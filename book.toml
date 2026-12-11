@@ -1,0 +1,18 @@
+[book]
+title = "APIs Web com Rust"                                                   # <- ajusta ao título do teu livro
+authors = ["Ossiam Guerra"]                                                   # <- autor / tradutor
+description = "Aprenda a criar apis rest com a linguagem de programacao Rust"
+language = "pt-AO"
+src = "src"                                                                   # gerado por scripts/prepare.py
+
+[output.html]
+# Substitui USER/REPO. O {path} aponta para o ficheiro dentro de content/.
+git-repository-url = "https://github.com/osseamdevel/"
+# edit-url-template = "https://github.com/USER/REPO/edit/main/content/{path}"
+# Só necessário se publicares em https://USER.github.io/REPO/ (site de projeto).
+# site-url = "/REPO/"
+
+[output.html.playground]
+# Os exemplos de código usam crates externas, por isso não são executáveis
+# no playground do Rust. Desliga o botão "Run".
+runnable = false
