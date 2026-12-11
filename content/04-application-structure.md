@@ -414,10 +414,276 @@ For more information, try '--help'.
 
 ## Parâmetros da linha de comandos
 
-TBD: mais exemplos, como alias, obrigatoriedade, como especificar um argumento
-várias vezes, etc.
-
-TBD: estilo alternativo com macros derivadas.
+Já vimos como definir um argumento com valor, o `--port`. O `clap` oferece muito
+mais. Para experimentar as opções mais úteis, vamos criar um comando de exemplo
+chamado `greet` (cumprimentar). Serve apenas para experimentar, por isso podes
+apagá-lo no fim. Cria o ficheiro `commands/greet.rs`:
+ 
+```rust
+use clap::{Arg, ArgAction, ArgMatches, Command};
+ 
+pub const COMMAND_NAME: &str = "greet";
+ 
+pub fn configure() -> Command {
+    Command::new(COMMAND_NAME)
+        .about("Greet someone")
+        .visible_alias("hi")
+        .arg(
+            Arg::new("name")
+                .short('n')
+                .long("name")
+                .alias("who")
+                .value_name("NAME")
+                .help("Who to greet")
+                .required(true),
+        )
+        .arg(
+            Arg::new("title")
+                .long("title")
+                .value_name("TITLE")
+                .help("Honorific to use")
+                .value_parser(["mr", "ms", "dr"]),
+        )
+        .arg(
+            Arg::new("tag")
+                .short('t')
+                .long("tag")
+                .value_name("TAG")
+                .help("Add a tag, can be repeated")
+                .action(ArgAction::Append),
+        )
+        .arg(
+            Arg::new("loud")
+                .short('l')
+                .long("loud")
+                .help("SHOUT the greeting")
+                .action(ArgAction::SetTrue),
+        )
+        .arg(
+            Arg::new("verbose")
+                .short('v')
+                .long("verbose")
+                .help("Increase verbosity, can be repeated (-vv)")
+                .action(ArgAction::Count),
+        )
+}
+ 
+pub fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
+    // O argumento é obrigatório: o clap garante que ele existe.
+    let name: &String = matches.get_one("name").expect("required argument");
+ 
+    let mut greeting = match matches.get_one::<String>("title") {
+        Some(title) => format!("Hello, {title} {name}!"),
+        None => format!("Hello, {name}!"),
+    };
+ 
+    if matches.get_flag("loud") {
+        greeting = greeting.to_uppercase();
+    }
+    println!("{greeting}");
+ 
+    if let Some(tags) = matches.get_many::<String>("tag") {
+        let tags: Vec<&str> = tags.map(String::as_str).collect();
+        println!("tags: {}", tags.join(", "));
+    }
+ 
+    let verbosity = matches.get_count("verbose");
+    if verbosity > 0 {
+        println!("verbosity level: {verbosity}");
+    }
+ 
+    Ok(())
+}
+```
+ 
+Regista-o no `commands/mod.rs` exatamente como fizemos com o `hello` e o
+`serve`: acrescenta `mod greet;`, a linha `.subcommand(greet::configure())` no
+método `configure` e a linha `greet::COMMAND_NAME => greet::handle(matches)?,`
+no `match` do método `handle`.
+ 
+Vamos ver, uma a uma, as opções que acabámos de usar.
+ 
+### Aliases
+ 
+Um subcomando pode ter nomes alternativos. O `.visible_alias("hi")` dá ao
+subcomando `greet` o nome alternativo `hi`, que aparece na lista de comandos da
+ajuda. Com `.alias("hi")` ele funcionaria da mesma forma, mas ficaria escondido.
+Os argumentos também têm `alias()` e `short_alias()` (e as versões
+`visible_...`): aqui o `--who` é um sinónimo, escondido, de `--name`.
+ 
+```bash
+$ ./target/debug/cli_app --help
+Usage: cli_app [COMMAND]
+ 
+Commands:
+  greet  Greet someone [alias: hi]
+  hello  Hello World!
+  serve  Start HTTP server
+  help   Print this message or the help of the given subcommand(s)
+ 
+Options:
+  -h, --help  Print help
+```
+ 
+Repara que o `matches.subcommand()` devolve sempre o nome original do
+subcomando (`greet`), mesmo quando o utilizador escreve `hi`. Por isso o `match`
+do método `handle` não precisa de conhecer os aliases.
+ 
+### Argumentos obrigatórios
+ 
+Com `.required(true)`, o `clap` recusa-se a executar o comando se o argumento
+não for indicado, e mostra uma mensagem de erro clara:
+ 
+```bash
+$ ./target/debug/cli_app greet
+error: the following required arguments were not provided:
+  --name <NAME>
+ 
+Usage: cli_app greet --name <NAME>
+ 
+For more information, try '--help'.
+```
+ 
+Como o `clap` garante que o argumento existe, o `get_one("name")` nunca devolve
+`None` neste caso. É uma situação em que o `expect` faz sentido, como vimos no
+capítulo anterior: se alguma vez falhasse, seria um *bug* nosso e não um erro
+do utilizador.
+ 
+### Opções simples e contadores
+ 
+Uma opção que não recebe valor (um *flag*) usa `ArgAction::SetTrue` e lê-se com
+`get_flag()`. Já o `ArgAction::Count` conta quantas vezes a opção foi escrita, o
+que é útil para o nível de detalhe das mensagens: `-v`, `-vv`, `-vvv`. O
+`get_count()` devolve esse número.
+ 
+### Argumentos repetidos
+ 
+Com `ArgAction::Append`, o mesmo argumento pode ser especificado várias vezes, e
+`get_many()` devolve todos os valores pela ordem em que foram escritos:
+ 
+```bash
+$ ./target/debug/cli_app greet --name Ana
+Hello, Ana!
+ 
+$ ./target/debug/cli_app greet --who Ana
+Hello, Ana!
+ 
+$ ./target/debug/cli_app hi -n Ana --title dr -l -t rust -t axum -vv
+HELLO, DR ANA!
+tags: rust, axum
+verbosity level: 2
+```
+ 
+### Valores permitidos
+ 
+Se passares uma lista de valores ao `.value_parser(["mr", "ms", "dr"])`, o `clap`
+só aceita esses valores. Eles aparecem na ajuda do comando e, se o utilizador
+escrever outro valor, recebe um erro que diz quais são os permitidos:
+ 
+```bash
+$ ./target/debug/cli_app help greet
+Greet someone
+ 
+Usage: cli_app greet [OPTIONS] --name <NAME>
+ 
+Options:
+  -n, --name <NAME>    Who to greet
+      --title <TITLE>  Honorific to use [possible values: mr, ms, dr]
+  -t, --tag <TAG>      Add a tag, can be repeated
+  -l, --loud           SHOUT the greeting
+  -v, --verbose...     Increase verbosity, can be repeated (-vv)
+  -h, --help           Print help
+ 
+$ ./target/debug/cli_app greet -n Ana --title king
+error: invalid value 'king' for '--title <TITLE>'
+  [possible values: mr, ms, dr]
+ 
+For more information, try '--help'.
+```
+ 
+### Estilo alternativo: macros derivadas
+ 
+Até aqui descrevemos a CLI com chamadas de método, o chamado estilo *builder*. O
+`clap` também permite descrevê-la com macros derivadas: em vez de construir
+`Command` e `Arg`, declaramos *structs* e *enums* normais e deixamos o `clap`
+gerar o resto. Para isso é preciso ativar a *feature* `derive`:
+ 
+```bash
+$ cargo add clap --features derive --package cli_app
+```
+ 
+Esta é a nossa CLI (com o `--config`, o `hello` e o `serve --port`) escrita nesse
+estilo:
+ 
+```rust
+use clap::{Parser, Subcommand};
+ 
+#[derive(Parser)]
+#[command(name = "Sample CLI application")]
+struct Cli {
+    /// Configuration file location
+    #[arg(short, long)]
+    config: Option<String>,
+ 
+    #[command(subcommand)]
+    command: Commands,
+}
+ 
+#[derive(Subcommand)]
+enum Commands {
+    /// Hello World!
+    Hello,
+    /// Start HTTP server
+    Serve {
+        /// TCP port to listen on
+        #[arg(short, long, default_value_t = 8080)]
+        port: u16,
+    },
+}
+ 
+fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+ 
+    match cli.command {
+        Commands::Hello => println!("Hello World!"),
+        Commands::Serve { port } => {
+            println!("TBD: start the webserver on port {}", port);
+        }
+    }
+ 
+    Ok(())
+}
+```
+ 
+Os comentários `///` não são comentários comuns: o `clap` usa-os como texto de
+ajuda, por isso fazem parte do que o programa mostra no terminal e, tal como as
+outras mensagens do programa, ficam em inglês neste exemplo. A ajuda gerada é
+praticamente igual à do estilo *builder*:
+ 
+```bash
+$ ./target/debug/cli_app
+Usage: cli_app [OPTIONS] <COMMAND>
+ 
+Commands:
+  hello  Hello World!
+  serve  Start HTTP server
+  help   Print this message or the help of the given subcommand(s)
+ 
+Options:
+  -c, --config <CONFIG>  Configuration file location
+  -h, --help             Print help
+```
+ 
+Como o campo `command` não é um `Option`, o `clap` percebe que o subcomando é
+obrigatório e, sem argumentos, mostra a ajuda e termina com erro.
+ 
+Qual escolher? O estilo derivado é mais curto e mais seguro: o valor da porta é
+um campo `u16` verificado pelo compilador, em vez de uma *string* mágica
+`"port"` usada em `get_one()`. O estilo *builder* é mais flexível e permite
+construir a CLI de forma dinâmica, módulo a módulo, que é o padrão que usamos
+neste capítulo, com um submódulo por comando. Por isso, neste livro continuamos
+com o estilo *builder*, mas ambos produzem uma CLI equivalente e podes usar o
+que preferires nos teus projetos.
 
 ## Configuração da aplicação
 
