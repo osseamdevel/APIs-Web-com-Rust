@@ -1171,7 +1171,196 @@ topo de todos estes módulos de comandos.
 
 ## (Re)carregar a configuração
 
-TBD 
+Algumas definições podem mudar sem reiniciar a aplicação: o nível de registo
+(*log*), um limite de pedidos, o valor de uma *feature flag*. Reiniciar um
+serviço em produção tem custos, como as ligações interrompidas, por isso é útil
+conseguir pedir à aplicação que volte a ler a sua configuração enquanto corre.
+ 
+Atenção: nem tudo pode ser recarregado. A porta em que o servidor já está a
+escutar, ou uma ligação à base de dados que já foi aberta, não mudam só porque o
+ficheiro de configuração mudou. Convém decidir quais são as definições
+"recarregáveis" e lê-las sempre a partir da configuração atual. As restantes
+continuam a valer apenas a partir do arranque.
+ 
+Precisamos de duas coisas.
+ 
+A primeira já a preparámos: guardámos em `ConfigInfo` a localização do ficheiro
+e o prefixo das variáveis de ambiente. Com isso, uma `Settings` sabe construir
+outra a partir das mesmas fontes. Acrescenta o método `reload` ao
+`settings.rs`, que usa o `anyhow::Context` para dar uma mensagem de erro clara
+se o prefixo faltar:
+ 
+```rust
+use anyhow::Context;
+ 
+impl Settings {
+    /// Constrói uma nova `Settings` a partir das mesmas fontes desta.
+    pub fn reload(&self) -> anyhow::Result<Settings> {
+        let env_prefix = self
+            .config
+            .env_prefix
+            .as_deref()
+            .context("the environment variable prefix is missing")?;
+ 
+        Settings::new(self.config.location.as_deref(), env_prefix)
+    }
+}
+```
+ 
+Vamos também precisar de copiar a configuração, por isso acrescenta `Clone` às
+macros derivadas de todas as *structs* do `settings.rs`: `#[derive(Debug,
+Deserialize, Default, Clone)]`.
+ 
+A segunda coisa é um sítio partilhado onde guardar a configuração atual e que
+permita trocá-la por uma nova sem bloquear quem a está a ler. Já conheces a
+ferramenta, do capítulo anterior: o `ArcSwap` substitui a referência guardada
+com uma única operação atómica. Quem lê nunca fica à espera, e quem recarrega
+nunca deixa ninguém a ver uma configuração a meio da troca. Acrescenta a
+dependência:
+ 
+```bash
+$ cargo add arc-swap --package cli_app
+```
+ 
+e cria o ficheiro `cli_app/src/state.rs`, referenciando-o em `lib.rs`
+(`pub mod state;`):
+ 
+```rust
+use crate::settings::Settings;
+use arc_swap::ArcSwap;
+use std::sync::Arc;
+ 
+pub struct ApplicationState {
+    pub settings: ArcSwap<Settings>,
+}
+ 
+impl ApplicationState {
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings: ArcSwap::from_pointee(settings),
+        }
+    }
+ 
+    pub fn reload_settings(&self) -> anyhow::Result<()> {
+        // Constrói a nova configuração a partir da atual...
+        let new_settings = self.settings.load().reload()?;
+        // ...e só depois troca. Se a leitura falhar, nada muda.
+        self.settings.store(Arc::new(new_settings));
+ 
+        Ok(())
+    }
+}
+```
+ 
+Repara na ordem: a nova configuração é construída por inteiro **antes** de ser
+trocada. Se o ficheiro tiver um erro, o `?` devolve o erro e a configuração
+antiga continua em vigor. É o comportamento certo: um erro de escrita num
+ficheiro de configuração não deve deitar abaixo um serviço que estava a
+funcionar.
+ 
+Falta decidir **quando** recarregar. Em sistemas Unix, a convenção é enviar ao
+processo o sinal `SIGHUP`. Vamos usá-lo no comando `serve`, que precisa de um
+*runtime* assíncrono para esperar pelos sinais. Acrescenta o `tokio` com
+`cargo add tokio --features full --package cli_app` e altera o `commands/serve.rs`
+(a função `configure` não muda):
+ 
+```rust
+use crate::settings::Settings;
+use crate::state::ApplicationState;
+use clap::{value_parser, Arg, ArgMatches, Command};
+use std::sync::Arc;
+use tokio::signal::unix::{signal, SignalKind};
+ 
+pub fn handle(matches: &ArgMatches, settings: &Settings) -> anyhow::Result<()> {
+    let port: u16 = *matches.get_one("port").unwrap_or(&8080);
+    let state = Arc::new(ApplicationState::new(settings.clone()));
+ 
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        println!("TBD: start the webserver on port {}", port);
+ 
+        wait_for_signals(state).await
+    })
+}
+ 
+async fn wait_for_signals(state: Arc<ApplicationState>) -> anyhow::Result<()> {
+    let mut hangup = signal(SignalKind::hangup())?;
+ 
+    loop {
+        tokio::select! {
+            _ = hangup.recv() => {
+                match state.reload_settings() {
+                    Ok(()) => println!(
+                        "configuration reloaded, log level: {}",
+                        state.settings.load().logging.log_level.as_deref().unwrap_or("info")
+                    ),
+                    Err(e) => eprintln!(
+                        "could not reload the configuration, keeping the old one: {e:#}"
+                    ),
+                }
+            }
+            _ = tokio::signal::ctrl_c() => {
+                println!("shutting down");
+                return Ok(());
+            }
+        }
+    }
+}
+```
+ 
+O `tokio::select!` espera por vários eventos ao mesmo tempo e executa o ramo do
+primeiro que acontecer: um `SIGHUP` recarrega a configuração e um `Ctrl+C` (que
+é o sinal `SIGINT`) termina o programa. Por agora o servidor web continua por
+fazer, mas a estrutura já está pronta para o receber.
+ 
+Vamos experimentar. Num terminal, com um `config.json` que define o nível de
+registo como `info`, inicia o servidor:
+ 
+```bash
+$ ./target/debug/cli_app --config config.json serve --port 3000
+TBD: start the webserver on port 3000
+```
+ 
+Noutro terminal, edita o `config.json`, muda o `log_level` para `debug` e envia
+o sinal ao processo:
+ 
+```bash
+$ kill -HUP $(pgrep cli_app)
+```
+ 
+No primeiro terminal aparece:
+ 
+```
+configuration reloaded, log level: debug
+```
+ 
+Agora estraga de propósito o ficheiro (por exemplo, apaga metade do JSON) e envia
+outro `SIGHUP`. A aplicação queixa-se, mas continua a funcionar com a
+configuração anterior:
+ 
+```
+could not reload the configuration, keeping the old one: EOF while parsing a value at line 1 column 28 in config.json
+```
+ 
+Corrige o ficheiro, envia mais um `SIGHUP` e a nova configuração é carregada. No
+fim, `Ctrl+C` termina a aplicação com `shutting down`.
+ 
+Há alguns pontos a ter em conta:
+ 
+- **As variáveis de ambiente não mudam.** As variáveis de ambiente de um
+  processo em execução não podem ser alteradas a partir de fora, por isso o
+  recarregamento só "vê" as alterações feitas aos ficheiros de configuração. O
+  ficheiro `.env` também é lido apenas no arranque.
+- **Lê a configuração uma vez por pedido.** O `state.settings.load()` devolve um
+  "retrato" da configuração naquele instante. Quando tratares um pedido, chama
+  `load()` uma única vez, no início, e usa esse retrato até ao fim. Se chamasses
+  `load()` várias vezes, uma recarga a meio do pedido poderia fazê-lo ver
+  algumas definições antigas e outras novas.
+- **O `SIGHUP` só existe em sistemas Unix.** No Windows, o módulo
+  `tokio::signal::unix` não está disponível (podes protegê-lo com
+  `#[cfg(unix)]`). Podes então recarregar por outras vias: um *endpoint*
+  administrativo bem protegido, um comando da CLI ou a monitorização do ficheiro
+  com uma *crate* como a `notify`.
 
 ## Ambientes diferentes
 
