@@ -34,7 +34,7 @@ jobs:
 
       - name: Configurar Pages
         if: github.event_name != 'pull_request'
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Carregar artefacto
         if: github.event_name != 'pull_request'
