@@ -6,8 +6,7 @@ language = "pt-AO"
 src = "src"                                                                   # gerado por scripts/prepare.py
 
 [output.html]
-# Substitui USER/REPO. O {path} aponta para o ficheiro dentro de content/.
-git-repository-url = "https://github.com/osseamdevel/"
+git-repository-url = "https://github.com/osseamdevel/APIs-Web-com-Rust.git"
 # edit-url-template = "https://github.com/USER/REPO/edit/main/content/{path}"
 # Só necessário se publicares em https://USER.github.io/REPO/ (site de projeto).
 # site-url = "/REPO/"
