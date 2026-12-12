@@ -38,7 +38,7 @@ Esta versão:
 - [x] Olá, Mundo!
 - [x] Coisas úteis
 - [x] Estrutura da aplicação
-- [ ] Compreender o Axum
+- [x] Compreender o Axum
 - [ ] Persistência
 - [ ] Desenho de APIs
 - [ ] Resiliência
