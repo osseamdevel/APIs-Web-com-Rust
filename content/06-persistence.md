@@ -834,8 +834,304 @@ serviço de utilizadores, passa-lhe um clone: `MySQLUserService::new(pool.clone(
 Um `MySqlPool` é só um ponteiro com contagem de referências para o *pool* real, por
 isso clonar é barato.
 
-Depois de reiniciares o servidor, os artigos continuam lá. Repara ainda numa
-consequência da base de dados: se tentares criar um artigo com um `author_id` que
-não existe, a restrição de chave estrangeira recusa-o e a API responde com um
-erro 500. Mais à frente vamos melhorar o tratamento destes erros, para que a API
-não devolva ao cliente detalhes internos da base de dados.
+## Erros da base de dados: o que o cliente deve ver
+ 
+Há um problema com o que construímos até aqui. Experimenta criar um artigo com um
+`author_id` que não existe:
+ 
+```bash
+$ curl -X POST http://127.0.0.1:8080/v1/posts \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d '{"author_id":99,"slug":"x","title":"x","content":"x","status":"Draft"}'
+error returned from database: 1452 (23000): Cannot add or update a child row: a foreign key constraint fails (`sampledb`.`posts`, CONSTRAINT `posts_ibfk_1` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`))
+```
+ 
+A API respondeu com um erro 500 e **despejou na resposta a mensagem interna da base
+de dados**: o nome da base de dados, o nome das tabelas, das colunas e das
+restrições. Para um atacante, isto é um mapa do nosso esquema. E, para um cliente
+legítimo, é uma mensagem inútil, porque o erro não foi do servidor: foi um pedido
+com um autor que não existe.
+ 
+Vamos resolver isto com três regras:
+ 
+1. **Os detalhes ficam no servidor.** O erro completo é escrito no registo (*log*),
+   onde só nós o vemos.
+2. **O cliente só vê mensagens seguras**, escritas por nós. Num erro 500, vê apenas
+   `Internal server error`.
+3. **Cada tipo de erro tem o seu código de estado.** Um registo duplicado não é um
+   erro do servidor, é um conflito.
+ 
+Os erros que vamos reconhecer:
+ 
+| Situação | Código | Mensagem ao cliente |
+|---|---|---|
+| Registo não encontrado | `404 Not Found` | `Resource not found` |
+| Valor único repetido (por exemplo, o `slug`) | `409 Conflict` | `Resource already exists` |
+| Referência inexistente (chave estrangeira) | `422 Unprocessable Entity` | `Referenced resource does not exist` |
+| Base de dados indisponível | `503 Service Unavailable` | `Service temporarily unavailable` |
+| Qualquer outro erro | `500 Internal Server Error` | `Internal server error` |
+ 
+### Um erro para "não encontrado"
+ 
+Quando um artigo não existe, a consulta `fetch_one` já devolve o erro
+`sqlx::Error::RowNotFound`. Mas há casos em que somos nós a detetar a ausência,
+como no `update_post` e no `delete_post`, quando nenhuma linha é alterada. Para
+esses casos, criamos um tipo de erro próprio, em `src/services/mod.rs`:
+ 
+```rust
+use std::fmt;
+ 
+pub mod post;
+pub mod user;
+ 
+/// Erro "não encontrado": o recurso pedido não existe.
+#[derive(Debug)]
+pub struct NotFound(pub String);
+ 
+impl fmt::Display for NotFound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+ 
+impl std::error::Error for NotFound {}
+```
+ 
+E usamo-lo no `MySQLPostService`, no lugar do `anyhow::bail!`, nos métodos
+`update_post` e `delete_post` (com `use super::NotFound;` no topo do ficheiro):
+ 
+```rust
+// Se nenhuma linha foi alterada, o artigo não existe.
+if result.rows_affected() == 0 {
+    return Err(NotFound(format!("Post not found: {}", id)).into());
+}
+```
+ 
+### O `AppError` passa a decidir
+ 
+Substitui o conteúdo de `src/api/error.rs`. O `AppError` passa a guardar três
+coisas: o código de estado, a mensagem **para o cliente** e o erro original, só
+**para o registo**:
+ 
+```rust
+use crate::services::NotFound;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use sqlx::error::ErrorKind;
+ 
+pub struct AppError {
+    status: StatusCode,
+    // Mensagem segura, a única coisa que o cliente vê.
+    message: String,
+    // Erro original, com todos os detalhes: só vai para o registo do servidor.
+    source: anyhow::Error,
+}
+ 
+impl AppError {
+    fn new(status: StatusCode, message: impl Into<String>, source: anyhow::Error) -> Self {
+        Self {
+            status,
+            message: message.into(),
+            source,
+        }
+    }
+ 
+    fn internal(source: anyhow::Error) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error", source)
+    }
+}
+```
+ 
+A função `classify` reconhece os erros conhecidos. O `downcast_ref` procura, dentro
+do erro do `anyhow`, o tipo original que estava lá embrulhado, mesmo que o erro
+tenha recebido várias camadas de contexto com `.context(...)`:
+ 
+```rust
+// Reconhece alguns erros conhecidos e escolhe o código de estado adequado.
+fn classify(error: &anyhow::Error) -> Option<(StatusCode, String)> {
+    if let Some(not_found) = error.downcast_ref::<NotFound>() {
+        return Some((StatusCode::NOT_FOUND, not_found.to_string()));
+    }
+ 
+    match error.downcast_ref::<sqlx::Error>()? {
+        sqlx::Error::RowNotFound => {
+            Some((StatusCode::NOT_FOUND, "Resource not found".to_string()))
+        }
+        sqlx::Error::Database(db_error) => match db_error.kind() {
+            ErrorKind::UniqueViolation => {
+                Some((StatusCode::CONFLICT, "Resource already exists".to_string()))
+            }
+            ErrorKind::ForeignKeyViolation => Some((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Referenced resource does not exist".to_string(),
+            )),
+            _ => None,
+        },
+        // A base de dados não está disponível (em baixo ou sobrecarregada).
+        sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_) => Some((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Service temporarily unavailable".to_string(),
+        )),
+        _ => None,
+    }
+}
+```
+ 
+O `db_error.kind()` traduz os códigos de erro específicos de cada base de dados
+(o `1062` do MySQL para valor duplicado, o `1452` para chave estrangeira...) num
+tipo comum, o `ErrorKind`, por isso este código não depende do MySQL. O `ErrorKind`
+pode ganhar novas variantes no futuro, e é por isso que há o ramo `_ => None`.
+ 
+Agora as conversões. Tudo o que não for reconhecido torna-se um erro 500 genérico:
+ 
+```rust
+// Qualquer erro do anyhow converte-se num AppError: os erros conhecidos ganham o
+// seu código de estado, todos os outros tornam-se um erro 500 genérico.
+impl From<anyhow::Error> for AppError {
+    fn from(error: anyhow::Error) -> Self {
+        match classify(&error) {
+            Some((status, message)) => Self::new(status, message, error),
+            None => Self::internal(error),
+        }
+    }
+}
+ 
+// Quando queremos outro código de estado, indicamo-lo explicitamente. A mensagem
+// do erro é escrita por nós, por isso pode ser mostrada ao cliente.
+impl From<(StatusCode, anyhow::Error)> for AppError {
+    fn from((status, error): (StatusCode, anyhow::Error)) -> Self {
+        if status.is_server_error() {
+            Self::new(status, "Internal server error", error)
+        } else {
+            Self::new(status, error.to_string(), error)
+        }
+    }
+}
+```
+ 
+Repara que, na segunda conversão, o `error.to_string()` só mostra a mensagem
+exterior do erro (sem a cadeia de causas). É o que acontece com o
+`Invalid username or password` ou o `Missing bearer token` do nosso *middleware*.
+ 
+Por fim, a resposta. É aqui que o erro completo vai para o registo:
+ 
+```rust
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        if self.status.is_server_error() {
+            tracing::error!("request failed with {}: {:#}", self.status, self.source);
+        } else {
+            tracing::debug!("request failed with {}: {:#}", self.status, self.source);
+        }
+ 
+        (self.status, self.message).into_response()
+    }
+}
+```
+ 
+Os erros do servidor (5xx) são registados ao nível `ERROR`, porque alguém tem de
+os investigar. Os erros do cliente (4xx) são registados ao nível `DEBUG`: são
+normais e não devem encher o registo de alarmes.
+ 
+### Os *handlers* ficam mais simples
+ 
+Como o `AppError` já sabe transformar um registo não encontrado num 404, o
+*handler* `get` deixa de precisar de o fazer à mão. O `?` chega:
+ 
+```rust
+pub async fn get(
+    State(state): State<Arc<ApplicationState>>,
+    Path(id): Path<i64>,
+) -> Result<Json<SinglePostResponse>, AppError> {
+    let post = state.post_service.get_post_by_id(id).await?;
+ 
+    let response = SinglePostResponse { data: post };
+ 
+    Ok(Json(response))
+}
+```
+ 
+(Já nem precisas do `use axum::http::StatusCode;` neste ficheiro.) Isto corrige
+também um erro subtil da versão anterior: ela respondia `404` a **qualquer** erro,
+até a uma falha de ligação à base de dados. Agora só um registo realmente
+inexistente dá 404.
+ 
+O *handler* de início de sessão tinha o mesmo defeito: tratava qualquer erro como
+"credenciais inválidas" (401). Com a base de dados em baixo, ninguém conseguia
+entrar e a resposta dizia que a palavra-passe estava errada. Ficou assim:
+ 
+```rust
+let user = state
+    .user_service
+    .get_user_by_name(&payload.username)
+    .await
+    .map_err(|e| match e.downcast_ref::<sqlx::Error>() {
+        // Utilizador inexistente: credenciais inválidas.
+        Some(sqlx::Error::RowNotFound) => invalid_login(),
+        // Qualquer outro erro (por exemplo, a base de dados em baixo) é um erro 500.
+        _ => AppError::from(e),
+    })?;
+```
+ 
+### Não esperar 30 segundos por uma base de dados que não responde
+ 
+Quando a base de dados cai, o *pool* do `sqlx` fica à espera de uma ligação livre
+durante 30 segundos por defeito. É exatamente o limite da nossa `TimeoutLayer`,
+por isso o cliente esperava meio minuto para receber um `408 Request Timeout`, uma
+resposta enganadora. Resolvemos reduzindo o tempo de espera por uma ligação, em
+`src/commands/serve.rs`:
+ 
+```rust
+use sqlx::mysql::MySqlPoolOptions;
+ 
+let pool = MySqlPoolOptions::new()
+    .acquire_timeout(Duration::from_secs(5))
+    .connect(&db_url)
+    .await?;
+```
+ 
+Com cinco segundos, o cliente recebe depressa um `503 Service Unavailable`, que
+diz com clareza que o problema é temporário e está do lado do servidor.
+ 
+### O resultado
+ 
+Repetimos as situações de há pouco:
+ 
+```bash
+# slug repetido
+Resource already exists  -> 409
+ 
+# autor inexistente
+Referenced resource does not exist  -> 422
+ 
+# GET, PUT e DELETE de um artigo que não existe
+Resource not found  -> 404
+Post not found: 99  -> 404
+Post not found: 99  -> 404
+ 
+# utilizador inexistente e palavra-passe errada (não revelam qual dos dois falhou)
+Invalid username or password  -> 401
+ 
+# a base de dados cai
+Service temporarily unavailable  -> 503 em 5.003646s
+ 
+# um erro não previsto: um slug com 300 caracteres, numa coluna VARCHAR(255)
+Internal server error  -> 500
+```
+ 
+E, no registo do servidor, ficam os detalhes, só para quem administra a aplicação:
+ 
+```
+ERROR request{method=GET uri=/v1/posts version=HTTP/1.1}: cli_app::api::error: request failed with 503 Service Unavailable: Failed to get all posts: pool timed out while waiting for an open connection
+ERROR request{method=POST uri=/v1/posts version=HTTP/1.1}: cli_app::api::error: request failed with 500 Internal Server Error: error returned from database: 1406 (22001): Data too long for column 'slug' at row 1
+```
+ 
+Quando a base de dados voltou, o servidor retomou sozinho, sem precisar de ser
+reiniciado.
+ 
+O último exemplo mostra uma limitação: o `slug` demasiado comprido é um erro do
+cliente, mas ainda o tratamos como erro 500, porque a nossa lista de erros
+conhecidos não o contém. A solução correta é **validar os dados antes de chegarem
+à base de dados**, por exemplo limitando o tamanho dos campos no pedido. Fica como
+exercício.
+
