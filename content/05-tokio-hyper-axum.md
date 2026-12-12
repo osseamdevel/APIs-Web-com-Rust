@@ -1,5 +1,5 @@
 +++
-title = "Compreender o Axum"
+title = "🇦🇴 Compreender o Axum"
 description = ""
 date = 2026-12-12T06:56:51+01:00
 updated = 2026-12-12T06:56:51+01:00
