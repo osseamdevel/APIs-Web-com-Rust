@@ -39,7 +39,7 @@ Esta versão:
 - [x] Coisas úteis
 - [x] Estrutura da aplicação
 - [x] Compreender o Axum
-- [ ] Persistência
+- [x] Persistência
 - [ ] Desenho de APIs
 - [ ] Resiliência
 - [ ] Observabilidade
