@@ -28,12 +28,13 @@ Esta versão:
 - completa secções que estavam por escrever no original (no capítulo
   *Estrutura da aplicação*: «Parâmetros da linha de comandos» e «(Re)carregar a
   configuração»), com código testado;
-- acrescenta o capítulo **Motivação**, que não existe no original.
+- acrescenta o capítulo **Motivação** e **Disclaimer**, que não existe no original.
  
 ### Estado da tradução
  
 - [x] Motivação *(texto original desta edição)*
 - [x] Prefácio
+- [x] Disclaimer *(texto original desta edição)*
 - [x] Introdução
 - [x] Olá, Mundo!
 - [x] Coisas úteis
@@ -58,7 +59,7 @@ Este trabalho é uma **tradução e adaptação** de:
  
 **Alterações feitas:** tradução para português de Angola, atualização do código e
 das versões de dependências, correção de erros do texto original, tradução dos
-comentários em código e adição do capítulo Motivação. Cada capítulo traduzido
+comentários em código e adição do capítulo Motivação e Disclaimer. Cada capítulo traduzido
 mantém a estrutura do original.
  
 **Esta tradução não é oficial** e não foi revista nem endossada pelos autores
