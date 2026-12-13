@@ -175,7 +175,7 @@ O que há de novo aqui:
   `u16`. O Rust não converte entre números sozinho: usas `as` (`visits as f64`).
 - **Outros tipos básicos:** `bool`, `char` (um caractere Unicode, entre aspas
   simples) e `&str` (texto entre aspas duplas).
-- **Tuplos e *arrays*:** `(u16, &str)` agrupa valores de tipos diferentes, e acedes
+- **Tuplas e *arrays*:** `(u16, &str)` agrupa valores de tipos diferentes, e acedes
   com `.0`, `.1`. O *array* `[8080, 8081, 8082]` tem tamanho fixo.
 - **`println!` e os marcadores:** `{}` mostra um valor para leitura humana, `{:?}`
   mostra uma representação de depuração, `{nome}` usa a variável com esse nome, e
