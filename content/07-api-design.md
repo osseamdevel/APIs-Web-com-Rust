@@ -117,12 +117,12 @@ página anterior numa resposta paginada. Por exemplo:
 Uma coisa a ter em conta ao trabalhar com JSON é que ele tem algumas
 limitações. Primeiro, o tipo número do JavaScript é um número de ponto
 flutuante de 64 bits, o que limita a precisão dos inteiros a 53 bits. Isto
-significa que os inteiros maiores do que 2^53 não podem ser representados com
+significa que os inteiros maiores do que 2<sup>53</sup> não podem ser representados com
 exatidão em JSON. Isto não é um problema na maioria dos casos de uso, mas é
 algo a ter em mente.
 
 Algumas implementações de analisadores e serializadores de JSON podem permitir
-inteiros maiores do que 2^53, mas não podes depender desse comportamento.
+inteiros maiores do que 2<sup>53</sup>, mas não podes depender desse comportamento.
 
 Se precisares de representar inteiros grandes com exatidão, podes querer usar uma
 representação em texto (*string*) em vez de uma representação numérica.
