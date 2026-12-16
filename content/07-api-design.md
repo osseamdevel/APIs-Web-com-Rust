@@ -115,7 +115,7 @@ página anterior numa resposta paginada. Por exemplo:
 ## Limitações do JSON
 
 Uma coisa a ter em conta ao trabalhar com JSON é que ele tem algumas
-limitações. Primeiro, o tipo número do JavaScript é um número de vírgula
+limitações. Primeiro, o tipo número do JavaScript é um número de ponto
 flutuante de 64 bits, o que limita a precisão dos inteiros a 53 bits. Isto
 significa que os inteiros maiores do que 2^53 não podem ser representados com
 exatidão em JSON. Isto não é um problema na maioria dos casos de uso, mas é
