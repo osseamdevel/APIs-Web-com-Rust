@@ -41,7 +41,7 @@ Esta versão:
 - [x] Estrutura da aplicação
 - [x] Compreender o Axum
 - [x] Persistência
-- [ ] Desenho de APIs
+- [x] Desenho de APIs
 - [ ] Resiliência
 - [ ] Observabilidade
 - [ ] Testes
