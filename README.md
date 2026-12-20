@@ -42,8 +42,8 @@ Esta versão:
 - [x] Compreender o Axum
 - [x] Persistência
 - [x] Desenho de APIs
-- [ ] Resiliência
-- [ ] Observabilidade
+- [x] Resiliência
+- [x] Observabilidade
 - [ ] Testes
 - [ ] Implantação
  
