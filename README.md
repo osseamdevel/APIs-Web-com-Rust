@@ -66,7 +66,7 @@ mantém a estrutura do original.
 originais. Quaisquer erros de tradução são da responsabilidade de quem a
 mantém.
  
-Conforme exige a licença do original, **o conteúdo deste repositório (texto) é
+Conforme exige a licença do original, **o conteúdo deste repositório é
 distribuído sob a mesma licença, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)**.
 Podes copiá-lo, adaptá-lo e redistribuí-lo, inclusive comercialmente, desde que
 dês o devido crédito aos autores originais e a esta tradução, indiques se fizeste
