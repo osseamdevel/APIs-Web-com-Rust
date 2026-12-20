@@ -1,5 +1,5 @@
 +++
-title = "Observabilidade"
+title = "🇦🇴 Observabilidade"
 description = ""
 date = 2026-12-20T11:51:57+01:00
 updated = 2026-12-20T11:51:57+01:00
